@@ -14,7 +14,49 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Scheduled runs only build when an upstream actually moved since the
+  # last release (ImmortalWrt branch HEAD, honk release tag, maofan HEAD).
+  # Manual runs always build.
+  check-upstream:
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - name: Compare upstream refs with the last release
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "Manual run: always build."
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          IMMORTAL=$(git ls-remote https://github.com/immortalwrt/immortalwrt.git refs/heads/openwrt-25.12 | cut -c1-7)
+          HONK=$(git ls-remote --tags --refs https://github.com/daeuniverse/honk.git \
+            | grep -o 'refs/tags/v[0-9][^ ]*$' | sed 's|refs/tags/||' \
+            | grep -v debug | sort -V | tail -1)
+          MAOFAN=$(git ls-remote https://github.com/huladabang/luci-theme-maofan.git HEAD | cut -c1-7)
+          echo "upstream: immortal=$IMMORTAL honk=$HONK maofan=$MAOFAN"
+          BODY=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/latest" \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin).get("body",""))' || true)
+          LAST_IMMORTAL=$(echo "$BODY" | grep -oP 'ImmortalWrt openwrt-25\.12 @ \K[0-9a-f]+' || true)
+          LAST_HONK=$(echo "$BODY" | grep -oP '^honk \K[^ ]+' || true)
+          LAST_MAOFAN=$(echo "$BODY" | grep -oP 'luci-theme-maofan @ \K[0-9a-f]+' || true)
+          echo "last release: immortal=$LAST_IMMORTAL honk=$LAST_HONK maofan=$LAST_MAOFAN"
+          if [ -n "$LAST_IMMORTAL" ] && [ "$IMMORTAL" = "$LAST_IMMORTAL" ] \
+             && [ "$HONK" = "$LAST_HONK" ] && [ "$MAOFAN" = "$LAST_MAOFAN" ]; then
+            echo "No upstream changes since the last release; skipping build."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Upstream changed (or no previous release); building."
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: check-upstream
+    if: needs.check-upstream.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     env:
@@ -97,6 +139,14 @@ jobs:
       - name: Apply config, overlay and root password
         run: |
           cp config/x86_64.config openwrt/.config
+          # Concrete version number for the footer: latest ImmortalWrt
+          # 25.12.x release tag (branch code may be newer; the revision
+          # shown next to it identifies the exact branch commit).
+          IMMORTAL_VERSION=$(git ls-remote --tags --refs https://github.com/immortalwrt/immortalwrt.git 'v25.12.*' \
+            | grep -o 'refs/tags/v25\.12\.[0-9]*$' | sed 's|refs/tags/v||' | sort -V | tail -1)
+          echo "ImmortalWrt version: $IMMORTAL_VERSION"
+          echo "IMMORTAL_VERSION=$IMMORTAL_VERSION" >> "$GITHUB_ENV"
+          echo "CONFIG_VERSION_NUMBER=\"$IMMORTAL_VERSION\"" >> openwrt/.config
           cp -r files openwrt/files
           mkdir -p openwrt/files/etc
           {
@@ -131,6 +181,7 @@ jobs:
             esac
           done < ../config/x86_64.config
           grep -E 'CONFIG_TARGET_(x86|ROOTFS_PARTSIZE|KERNEL_PARTSIZE)' .config
+          grep -E 'CONFIG_VERSION_(NUMBER|HOME_URL)' .config || fail=1
           exit $fail
 
       - name: Restore download and ccache cache
@@ -179,9 +230,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ env.BUILD_DATE }}-${{ env.IMMORTAL_COMMIT }}
-          name: OpenWrt x86_64 ${{ env.BUILD_DATE }} (ImmortalWrt 25.12, honk ${{ env.HONK_TAG }})
+          name: OpenWrt x86_64 ${{ env.BUILD_DATE }} (ImmortalWrt ${{ env.IMMORTAL_VERSION }}, honk ${{ env.HONK_TAG }})
           body: |
-            ImmortalWrt openwrt-25.12 @ ${{ env.IMMORTAL_COMMIT }}
+            ImmortalWrt openwrt-25.12 @ ${{ env.IMMORTAL_COMMIT }} (version ${{ env.IMMORTAL_VERSION }})
             honk ${{ env.HONK_TAG }} (daeuniverse feed, doona embedded)
             luci-theme-maofan @ ${{ env.MAOFAN_COMMIT }}
 
