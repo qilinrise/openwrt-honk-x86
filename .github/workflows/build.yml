@@ -65,7 +65,7 @@ jobs:
 
       - name: Resolve latest honk release and check out its sources
         run: |
-          TAG=$(git ls-remote --tags https://github.com/daeuniverse/honk.git \
+          TAG=$(git ls-remote --tags --refs https://github.com/daeuniverse/honk.git \
             | grep -o 'refs/tags/v[0-9][^ ]*$' | sed 's|refs/tags/||' \
             | grep -v debug | sort -V | tail -1)
           echo "honk tag: $TAG"
