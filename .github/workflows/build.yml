@@ -146,7 +146,6 @@ jobs:
             | grep -o 'refs/tags/v25\.12\.[0-9]*$' | sed 's|refs/tags/v||' | sort -V | tail -1)
           echo "ImmortalWrt version: $IMMORTAL_VERSION"
           echo "IMMORTAL_VERSION=$IMMORTAL_VERSION" >> "$GITHUB_ENV"
-          echo "CONFIG_VERSION_NUMBER=\"$IMMORTAL_VERSION\"" >> openwrt/.config
           cp -r files openwrt/files
           mkdir -p openwrt/files/etc
           {
@@ -165,6 +164,14 @@ jobs:
           @daeuniverse https://openwrt.daeuniverse.org/25.12/packages/x86_64/packages.adb
           EOF
           cd openwrt && make defconfig
+          # Version branding must be appended after defconfig: Kconfig has
+          # no CONFIG_VERSION_* symbols in 25.12, so defconfig strips them,
+          # but include/version.mk reads them from .config at build time.
+          {
+            echo "CONFIG_VERSION_NUMBER=\"$IMMORTAL_VERSION\""
+            echo 'CONFIG_VERSION_HOME_URL="https://github.com/qilinrise/openwrt-honk-x86"'
+            echo 'CONFIG_VERSION_BUG_URL="https://github.com/qilinrise/openwrt-honk-x86/issues"'
+          } >> .config
 
       - name: Verify config survived defconfig
         run: |
