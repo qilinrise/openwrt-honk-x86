@@ -47,6 +47,7 @@ jobs:
             ccache cmake ninja-build pkg-config
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          sudo apt-get install -y --no-install-recommends llvm libbpf-dev libclang-dev zstd
 
       - name: Clone ImmortalWrt 25.12
         run: |
@@ -74,6 +75,24 @@ jobs:
           echo "HONK_VERSION=$VERSION" >> "$GITHUB_ENV"
           git clone --depth 1 -b "$TAG" https://github.com/daeuniverse/honk.git \
             openwrt/feeds/daeuniverse/honk/src
+
+      # honk's build.sh expects the pinned toolchains, the musl target std,
+      # and the pinned bpf-linker already installed (same setup as the
+      # daeuniverse feed workflow).
+      - name: Install Rust toolchains for honk
+        run: |
+          SRC=openwrt/feeds/daeuniverse/honk/src
+          STABLE=$(grep -oP '^channel\s*=\s*"\K[^"]+' "$SRC/rust-toolchain.toml")
+          EBPF=$(grep -oP '^channel\s*=\s*"\K[^"]+' "$SRC/crates/honk-ebpf/rust-toolchain.toml")
+          echo "honk toolchains: stable=$STABLE ebpf=$EBPF"
+          rustup toolchain install "$STABLE" --profile minimal --target x86_64-unknown-linux-musl
+          rustup toolchain install "$EBPF" --profile minimal --component rust-src --component llvm-tools
+          source "$SRC/.github/ci/pins.env"
+          curl -fsSL --retry 3 -o /tmp/bpf-linker.tar.zst \
+            "https://github.com/aya-rs/bpf-linker/releases/download/v${BPF_LINKER_VERSION}/bpf-linker-x86_64-unknown-linux-musl.tar.zst"
+          echo "${BPF_LINKER_SHA256}  /tmp/bpf-linker.tar.zst" | sha256sum -c -
+          zstd -dc /tmp/bpf-linker.tar.zst | tar -xf - -C "$HOME/.cargo/bin"
+          "$HOME/.cargo/bin/bpf-linker" --version
 
       - name: Apply config, overlay and root password
         run: |
@@ -114,13 +133,13 @@ jobs:
           grep -E 'CONFIG_TARGET_(x86|ROOTFS_PARTSIZE|KERNEL_PARTSIZE)' .config
           exit $fail
 
-      - name: Cache downloads and ccache
-        uses: actions/cache@v4
+      - name: Restore download and ccache cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             openwrt/dl
             ~/.ccache
-          key: openwrt-25.12-x86_64-${{ hashFiles('config/x86_64.config') }}
+          key: openwrt-25.12-x86_64-${{ github.run_id }}
           restore-keys: |
             openwrt-25.12-x86_64-
 
@@ -135,6 +154,16 @@ jobs:
           cd openwrt
           make -j"$(nproc)" HONK_VERSION="$HONK_VERSION" HONK_GIT_TAG="$HONK_TAG" || \
             make -j1 V=s HONK_VERSION="$HONK_VERSION" HONK_GIT_TAG="$HONK_TAG"
+
+      # Save even when the build fails, so a rerun does not start cold.
+      - name: Save download and ccache cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            openwrt/dl
+            ~/.ccache
+          key: openwrt-25.12-x86_64-${{ github.run_id }}
 
       - name: Collect artifacts
         run: |
