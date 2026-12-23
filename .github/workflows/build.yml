@@ -14,8 +14,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Scheduled runs only build when an upstream actually moved since the
-  # last release (ImmortalWrt branch HEAD, honk release tag, maofan HEAD).
+  # Scheduled runs only build when ImmortalWrt itself moved since the
+  # last release; the build then pulls honk/maofan at their latest.
   # Manual runs always build.
   check-upstream:
     runs-on: ubuntu-24.04
@@ -33,24 +33,17 @@ jobs:
             exit 0
           fi
           IMMORTAL=$(git ls-remote https://github.com/immortalwrt/immortalwrt.git refs/heads/openwrt-25.12 | cut -c1-7)
-          HONK=$(git ls-remote --tags --refs https://github.com/daeuniverse/honk.git \
-            | grep -o 'refs/tags/v[0-9][^ ]*$' | sed 's|refs/tags/||' \
-            | grep -v debug | sort -V | tail -1)
-          MAOFAN=$(git ls-remote https://github.com/huladabang/luci-theme-maofan.git HEAD | cut -c1-7)
-          echo "upstream: immortal=$IMMORTAL honk=$HONK maofan=$MAOFAN"
+          echo "upstream immortal=$IMMORTAL"
           BODY=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
             "https://api.github.com/repos/${{ github.repository }}/releases/latest" \
             | python3 -c 'import json,sys; print(json.load(sys.stdin).get("body",""))' || true)
           LAST_IMMORTAL=$(echo "$BODY" | grep -oP 'ImmortalWrt openwrt-25\.12 @ \K[0-9a-f]+' || true)
-          LAST_HONK=$(echo "$BODY" | grep -oP '^honk \K[^ ]+' || true)
-          LAST_MAOFAN=$(echo "$BODY" | grep -oP 'luci-theme-maofan @ \K[0-9a-f]+' || true)
-          echo "last release: immortal=$LAST_IMMORTAL honk=$LAST_HONK maofan=$LAST_MAOFAN"
-          if [ -n "$LAST_IMMORTAL" ] && [ "$IMMORTAL" = "$LAST_IMMORTAL" ] \
-             && [ "$HONK" = "$LAST_HONK" ] && [ "$MAOFAN" = "$LAST_MAOFAN" ]; then
-            echo "No upstream changes since the last release; skipping build."
+          echo "last release immortal=$LAST_IMMORTAL"
+          if [ -n "$LAST_IMMORTAL" ] && [ "$IMMORTAL" = "$LAST_IMMORTAL" ]; then
+            echo "ImmortalWrt unchanged since the last release; skipping build."
             echo "build=false" >> "$GITHUB_OUTPUT"
           else
-            echo "Upstream changed (or no previous release); building."
+            echo "ImmortalWrt changed (or no previous release); building with latest honk/maofan."
             echo "build=true" >> "$GITHUB_OUTPUT"
           fi
 
