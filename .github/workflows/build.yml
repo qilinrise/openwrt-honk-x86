@@ -172,7 +172,7 @@ jobs:
           fail=0
           while IFS= read -r line; do
             case "$line" in
-              CONFIG_PACKAGE_*=y|CONFIG_KERNEL_DEBUG_INFO_BTF=y|CONFIG_TARGET_ROOTFS_PARTSIZE=2048)
+              CONFIG_PACKAGE_*=y|CONFIG_KERNEL_DEBUG_INFO_BTF=y|CONFIG_KERNEL_FUNCTION_TRACER=y|CONFIG_KERNEL_DYNAMIC_FTRACE=y|CONFIG_TARGET_ROOTFS_PARTSIZE=2048)
                 if ! grep -qx "$line" .config; then
                   echo "::error::dropped by defconfig: $line"
                   fail=1
