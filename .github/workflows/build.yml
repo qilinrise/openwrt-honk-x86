@@ -132,13 +132,6 @@ jobs:
       - name: Apply config, overlay and root password
         run: |
           cp config/x86_64.config openwrt/.config
-          # Concrete version number for the footer: latest ImmortalWrt
-          # 25.12.x release tag (branch code may be newer; the revision
-          # shown next to it identifies the exact branch commit).
-          IMMORTAL_VERSION=$(git ls-remote --tags --refs https://github.com/immortalwrt/immortalwrt.git 'v25.12.*' \
-            | grep -o 'refs/tags/v25\.12\.[0-9]*$' | sed 's|refs/tags/v||' | sort -V | tail -1)
-          echo "ImmortalWrt version: $IMMORTAL_VERSION"
-          echo "IMMORTAL_VERSION=$IMMORTAL_VERSION" >> "$GITHUB_ENV"
           cp -r files openwrt/files
           mkdir -p openwrt/files/etc
           {
@@ -157,11 +150,11 @@ jobs:
           @daeuniverse https://openwrt.daeuniverse.org/25.12/packages/x86_64/packages.adb
           EOF
           cd openwrt && make defconfig
-          # Version branding must be appended after defconfig: Kconfig has
-          # no CONFIG_VERSION_* symbols in 25.12, so defconfig strips them,
-          # but include/version.mk reads them from .config at build time.
+          # Footer link branding must be appended after defconfig: Kconfig
+          # has no CONFIG_VERSION_* symbols in 25.12, so defconfig strips
+          # them, but include/version.mk reads them from .config at build
+          # time. The version number itself stays 25.12-SNAPSHOT.
           {
-            echo "CONFIG_VERSION_NUMBER=\"$IMMORTAL_VERSION\""
             echo 'CONFIG_VERSION_HOME_URL="https://github.com/qilinrise/openwrt-honk-x86"'
             echo 'CONFIG_VERSION_BUG_URL="https://github.com/qilinrise/openwrt-honk-x86/issues"'
           } >> .config
@@ -181,7 +174,7 @@ jobs:
             esac
           done < ../config/x86_64.config
           grep -E 'CONFIG_TARGET_(x86|ROOTFS_PARTSIZE|KERNEL_PARTSIZE)' .config
-          grep -E 'CONFIG_VERSION_(NUMBER|HOME_URL)' .config || fail=1
+          grep -E 'CONFIG_VERSION_HOME_URL' .config || fail=1
           exit $fail
 
       - name: Restore download and ccache cache
@@ -230,9 +223,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ env.BUILD_DATE }}-${{ env.IMMORTAL_COMMIT }}
-          name: OpenWrt x86_64 ${{ env.BUILD_DATE }} (ImmortalWrt ${{ env.IMMORTAL_VERSION }}, honk ${{ env.HONK_TAG }})
+          name: OpenWrt x86_64 ${{ env.BUILD_DATE }} (ImmortalWrt 25.12-SNAPSHOT, honk ${{ env.HONK_TAG }})
           body: |
-            ImmortalWrt openwrt-25.12 @ ${{ env.IMMORTAL_COMMIT }} (version ${{ env.IMMORTAL_VERSION }})
+            ImmortalWrt openwrt-25.12 @ ${{ env.IMMORTAL_COMMIT }}
             honk ${{ env.HONK_TAG }} (daeuniverse feed, doona embedded)
             luci-theme-maofan @ ${{ env.MAOFAN_COMMIT }}
 
